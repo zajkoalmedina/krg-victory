@@ -342,9 +342,9 @@ async function q(p){const r=await p;if(r.error)throw r.error;return r.data||[]}
 // koje nadogradnje baze postoje (ako SQL nije pokrenut, aplikacija radi po starom)
 let FEAT=null;
 async function detectFeat(){const ok=async p=>{try{const r=await p;return !r.error||!/does not exist|Could not find|schema cache|42703|42P01|PGRST20/i.test((r.error.message||"")+(r.error.code||""))}catch(e){return false}};
-  const [v3,st,stf_,v5,gal,push,adm]=await Promise.all([ok(sb.from("clanice").select("dan_uplate").limit(1)),ok(sb.from("prijave").select("status").limit(1)),ok(sb.rpc("roditelj_takmicenje",{takm:"00000000-0000-0000-0000-000000000000",kid:"00000000-0000-0000-0000-000000000000",odgovor:"x"})),ok(sb.rpc("admin_racuni")),
-    ok(sb.from("galerija").select("id").limit(1)),ok(sb.rpc("push_odjava",{p_endpoint:"-"})),ok(sb.rpc("privatne_poruke"))]);
-  FEAT={v3,st:st&&stf_,v5:v5&&st,gal:gal&&v5,push,adm};document.body.classList.toggle("nov3",!v3);document.body.classList.toggle("nov5",!FEAT.v5)}
+  const [v3,st,stf_,v5,gal,push,adm,lnk]=await Promise.all([ok(sb.from("clanice").select("dan_uplate").limit(1)),ok(sb.from("prijave").select("status").limit(1)),ok(sb.rpc("roditelj_takmicenje",{takm:"00000000-0000-0000-0000-000000000000",kid:"00000000-0000-0000-0000-000000000000",odgovor:"x"})),ok(sb.rpc("admin_racuni")),
+    ok(sb.from("galerija").select("id").limit(1)),ok(sb.rpc("push_odjava",{p_endpoint:"-"})),ok(sb.rpc("privatne_poruke")),ok(sb.from("galerija_linkovi").select("id").limit(1))]);
+  FEAT={v3,st:st&&stf_,v5:v5&&st,gal:gal&&v5,push,adm,lnk};document.body.classList.toggle("nov3",!v3);document.body.classList.toggle("nov5",!FEAT.v5)}
 async function loadAll(){if(!FEAT)await detectFeat();
   loading=true;
   const T=n=>q(sb.from(n).select("*"));
@@ -353,6 +353,7 @@ async function loadAll(){if(!FEAT)await detectFeat();
     T("lokacije"),T("cijene"),T("postavke"),T("profili"),T("grupe"),T("grupe_treneri").catch(()=>[]),T("termini"),T("clanice"),T("clanice_dodatne"),T("uplate"),T("prisustvo"),
     T("izmjene"),T("obavijesti"),T("takmicenja"),T("prijave"),T("rezultati"),q(sb.from("poruke").select("*").order("vrijeme")),T("procitano"),isAdm?T("pozivnice"):Promise.resolve([])]);
   const potv=await T("obavijesti_potvrde").catch(()=>[]);
+  const glink=FEAT&&FEAT.lnk?await q(sb.from("galerija_linkovi").select("*").order("napravljeno",{ascending:false})).catch(()=>[]):[];
   const [nap,gal]=await Promise.all([isAdm?T("clanice_napomene").catch(()=>[]):Promise.resolve([]),q(sb.from("galerija").select("*").order("napravljeno",{ascending:false})).catch(()=>[])]);
   const n={role:PROFIL.uloga==="trener"?"trener":PROFIL.uloga,me:PROFIL.id,meKid:PROFIL.clanica_id};
   n.lok=lok.map(l=>({id:l.id,name:l.naziv})).sort((a,b)=>a.name.localeCompare(b.name,"bs"));
@@ -371,6 +372,7 @@ async function loadAll(){if(!FEAT)await detectFeat();
     if(rod2.startsWith("e:")&&!n.rod[rod2])n.rod[rod2]={name:c.roditelj2_email,tel:"",mail:c.roditelj2_email};
     return{id:c.id,ime:c.ime,dob:c.datum_rodjenja||"",upis:c.datum_upisa||"",grupa:c.grupa_id,rod,status:c.status,cijena:c.cijena_id||undefined,
       dod:dod.filter(d=>d.clanica_id===c.id).map(d=>d.grupa_id),pristup:c.pristup_email?{mail:c.pristup_email,on:c.pristup_aktivan}:undefined,danUplate:c.dan_uplate||undefined,rod2,nap:(nap.find(x=>x.clanica_id===c.id)||{}).tekst||""}});
+  n.glink=glink.map(g=>({id:g.id,naziv:g.naziv,url:g.url,opis:g.opis||"",tgt:g.cilj||"all",from:g.autor_id,ts:g.napravljeno}));
   n.gal=gal.map(g=>({id:g.id,path:g.putanja,type:g.vrsta,opis:g.opis||"",album:g.album||"",tgt:g.cilj||"all",from:g.autor_id,ts:g.napravljeno}));
   n.pay={};upl.forEach(u=>{(n.pay[u.clanica_id]=n.pay[u.clanica_id]||{})[u.mjesec.slice(0,7)]={s:u.status,paid:+u.uplaceno||0,d:u.datum||undefined}});
   n.att={};pris.forEach(p=>{(n.att[p.datum+"|"+p.grupa_id]=n.att[p.datum+"|"+p.grupa_id]||{})[p.clanica_id]=p.stanje});
@@ -849,7 +851,7 @@ function adminHome(){
   <div class="bar"><div style="width:${exp?Math.min(100,col/exp*100):0}%"></div></div></div>
   <div class="tiles">${tiles.map(([v,l,c,cl])=>`<button class="tile ${cl}" onclick="${c}"><b>${v}</b><span>${l}</span></button>`).join("")}</div>
   <div class="eyebrow">Brze radnje</div>
-  <div class="quick">${[["Dodaj članicu","memberForm()",I.users],["Nova obavijest","noticeForm()",I.bell],["Promjena termina","oneOffForm()",I.swap],["Novo takmičenje","eventForm()",I.trophy],["Unesi rezultat","resForm()",I.trophy],FEAT&&FEAT.gal?["Dodaj slike","galUpload()",I.img]:["Statistika","go('more',{s:'stats'})",I.chart]].map(([l,c,ic])=>`<button onclick="${c}">${ic}<span>${l}</span></button>`).join("")}</div>
+  <div class="quick">${[["Dodaj članicu","memberForm()",I.users],["Nova obavijest","noticeForm()",I.bell],["Promjena termina","oneOffForm()",I.swap],["Novo takmičenje","eventForm()",I.trophy],["Unesi rezultat","resForm()",I.trophy],FEAT&&FEAT.gal?["Dodaj slike","galUpload()",I.img]:FEAT&&FEAT.lnk?["Link galerije","galLinkForm()",I.img]:["Statistika","go('more',{s:'stats'})",I.chart]].map(([l,c,ic])=>`<button onclick="${c}">${ic}<span>${l}</span></button>`).join("")}</div>
   ${pend.length?`<div class="card"><div class="eyebrow">Uplate koje čekaju potvrdu</div><div class="list" style="margin-top:4px">${pend.map(k=>li(ini(k.ime),esc(k.ime),`${kidFee(k)} KM · prijavljeno ${fd(payOf(k.id,m).d)}`,`<button class="btn sm" onclick="confirmPay('${k.id}','${m}')">Potvrdi</button>`)).join("")}</div></div>`:""}
   ${nx?`<div class="card"><div class="eyebrow">Sljedeće takmičenje</div><div class="ev" style="margin-top:8px">${dateBox(nx)}<div class="grow"><h3>${esc(nx.naziv)}</h3><div class="meta"><span>${esc(nx.mjesto)}</span><span>Prijava do ${fd(nx.prijavaDo)}</span></div><div style="margin-top:6px">${evStatus(nx).h} ${chip(nx.prijave.length+" prijavljenih","pk")}</div></div></div></div>`:""}`;
 }
@@ -1000,7 +1002,7 @@ screens.more=()=>{
   if(s==="obv")return obvScreen();if(s==="acc")return accScreen();if(s==="inv")return invScreen();
   if(s==="export")return exportScreen();if(s==="stats")return statsScreen();if(s==="staff")return staffScreen();if(s==="prices")return pricesScreen();if(s==="seasons")return seasonsScreen();if(s==="att")return screens.att();
   const rows=[["groups","Trening grupe i raspored",`${activeGroups().length} grupa · termini po danima`,I.cal],["locs","Lokacije (škole i sale)",`${S.lok.length} lokacija`,I.pin],["oneoff","Jednokratna promjena termina","Pomjeren ili otkazan trening, druga lokacija",I.swap],["att","Evidencija dolazaka","Prisustvo po grupama",I.check],["staff","Treneri i administratori",`${S.staff.filter(x=>x.uloga==="admin").length} admin. · ${S.staff.filter(x=>x.uloga==="trener").length} trenerice`,I.shield],["prices","Cjenovnik članarina","Iznosi i popusti za sestre",I.tag],["seasons","Sezone i arhiva","Takmičenja i rezultati po sezonama",I.archive],["res","Rezultati takmičenja","Po takmičenju i po djetetu",I.trophy],["obv","Obavijesti","Obavezne obavijesti i ko je potvrdio",I.bell],["gal","Galerija","Slike sa takmičenja i videi s treninga",I.img],["inv","Pozivnice","Roditelji, članice i treneri",I.send],["acc","Svi korisnički računi","Pristup i nove lozinke",I.users],["stats","Statistika kluba","Članice, prisustvo, naplata, medalje",I.chart],["export","Izvoz izvještaja u Excel","Članice, uplate, prisustvo, rezultati",I.down],["me","Moj profil","Ime, telefon, lozinka",I.lock]];
-  const rows_=rows.filter(([k])=>k!=="gal"||(FEAT&&FEAT.gal));
+  const rows_=rows.filter(([k])=>k!=="gal"||(FEAT&&(FEAT.gal||FEAT.lnk)));
   return `<h2>Više</h2><div class="card"><div class="list">${rows_.map(([k,l,d,ic])=>li(ic,l,d,"",{res:"go('comp',{seg:'res',sz:curSez()})",gal:"go('gal')",me:"myProfile()"}[k]||`sub({s:'${k}'})`,"ic")).join("")}</div></div>
 `;
 };
@@ -1191,7 +1193,7 @@ screens.groups=()=>{
   const gs=myGroups();
   return `<h2>Moje grupe</h2>
   ${pushCard()}
-  ${FEAT&&FEAT.gal?`<button class="card" style="text-align:left;width:100%" onclick="go('gal')"><div class="row"><span class="av ic">${I.img}</span><div class="grow"><b>Galerija</b><div class="small muted">Dodajte slike sa takmičenja i videe s treninga</div></div></div></button>`:""}
+  ${FEAT&&(FEAT.gal||FEAT.lnk)?`<button class="card" style="text-align:left;width:100%" onclick="go('gal')"><div class="row"><span class="av ic">${I.img}</span><div class="grow"><b>Galerija</b><div class="small muted">Dodajte slike sa takmičenja i videe s treninga</div></div></div></button>`:""}
   ${gs.map(g=>{const ks=groupKids(g.id),nx=nextSession(g);return `<div class="card"><h3 style="font-size:18px">${esc(g.name)}</h3><div class="small muted">${clanica(ks.length)} · ${esc(schedTxt(g))}</div>
   <div class="small" style="margin-top:6px">${I.pin.replace("<svg",'<svg class="inl"')} ${esc(gLoc(g))}</div>
   ${nx?`<div class="next"><span class="eyebrow">Sljedeći trening</span><b>${DAN[dIdx(nx.date)]}, ${fd(nx.date)} · ${nx.od}–${nx.do}</b>${nx.z?`<span class="chip warn">Promijenjeno: ${esc(lokN(nx.loc))}</span>`:""}</div>`:""}
@@ -1698,13 +1700,15 @@ async function galUrls(items){const need=items.filter(g=>!(g.path in GALURL)).ma
   try{for(let i=0;i<need.length;i+=100){const r=await sb.storage.from("galerija").createSignedUrls(need.slice(i,i+100),60*60*12);(r.data||[]).forEach(x=>{if(x.signedUrl)GALURL[x.path]=x.signedUrl})}}catch(e){console.warn(e)}
   galLoading=false;render()}
 const galThumb=g=>{const u=GALURL[g.path];if(!u)return"";return g.type==="video"?`<video src="${u}#t=0.1" preload="metadata" muted playsinline></video><span class="play">▶</span>`:`<img src="${u}" loading="lazy" alt="">`};
-screens.gal=()=>{const all=galVisible(),albums=[...new Set(all.map(g=>g.album).filter(Boolean))];const al=view.al||"";const xs=all.filter(g=>!al||g.album===al);
+screens.gal=()=>{const all=FEAT&&FEAT.gal?galVisible():[],albums=[...new Set(all.map(g=>g.album).filter(Boolean))];const al=view.al||"";const xs=all.filter(g=>!al||g.album===al);
   galUrls(xs.slice(0,90));
   return `${backBar("Galerija",`go('${isStaff()&&S.role==="admin"?"more":TABS[S.role][0][0]}')`)}
-  ${isStaff()?`<button class="btn block" onclick="galUpload()">${I.plus} Dodaj slike ili video</button>`:""}
+  ${isStaff()?`<div class="${FEAT&&FEAT.gal&&FEAT.lnk?"grid2":"stack"}">${FEAT&&FEAT.gal?`<button class="btn block" onclick="galUpload()">${I.plus} Slike ili video</button>`:""}${FEAT&&FEAT.lnk?`<button class="btn ${FEAT.gal?"ghost ":""}block" onclick="galLinkForm()">🔗 Dodaj link albuma</button>`:""}</div>`:""}
+  ${galLinks()}
   ${albums.length?`<div class="chips"><button class="${al?"":"on"}" onclick="view.al='';render()">Sve (${all.length})</button>${albums.map(a=>`<button class="${al===a?"on":""}" onclick="view.al='${esc(a).replace(/'/g,"&#39;")}';render()">${esc(a)}</button>`).join("")}</div>`:""}
-  ${xs.length?`<div class="galgrid">${xs.map(g=>`<button onclick="galOpen('${g.id}')" aria-label="${g.type==="video"?"Video":"Slika"}">${galThumb(g)}</button>`).join("")}</div>`:`<div class="card muted">${isStaff()?"Još nema slika. Dodajte slike sa takmičenja ili kratke videe s treninga.":"Klub još nije dodao slike."}</div>`}`};
-function galCard(){if(!FEAT||!FEAT.gal)return"";const xs=galVisible();if(!xs.length)return"";galUrls(xs.slice(0,3));
+  ${xs.length?`<div class="galgrid">${xs.map(g=>`<button onclick="galOpen('${g.id}')" aria-label="${g.type==="video"?"Video":"Slika"}">${galThumb(g)}</button>`).join("")}</div>`:(FEAT&&FEAT.gal&&!glVisible().length?`<div class="card muted">${isStaff()?"Još nema slika. Dodajte slike sa takmičenja ili kratke videe s treninga.":"Klub još nije dodao slike."}</div>`:(glVisible().length?"":`<div class="card muted">${isStaff()?"Još nema albuma. Dodajte link albuma (Google Drive, Google Photos, iCloud…).":"Klub još nije dodao albume."}</div>`))}`};
+function galCard(){if(!FEAT||(!FEAT.gal&&!FEAT.lnk))return"";const xs=FEAT.gal?galVisible():[];if(!xs.length){const ls=glVisible();if(!ls.length)return"";
+    return `<button class="card" style="text-align:left;width:100%" onclick="go('gal')"><div class="row"><div class="eyebrow grow">📷 Galerija · ${ls.length} ${ls.length===1?"album":"albuma"}</div><span class="lnk2 small">Otvori</span></div><div class="small" style="margin-top:6px"><b>${esc(ls[0].naziv)}</b><span class="muted"> · ${fd(iso(new Date(ls[0].ts||Date.now())))}</span></div></button>`}galUrls(xs.slice(0,3));
   return `<button class="card" style="text-align:left;width:100%" onclick="go('gal')"><div class="row"><div class="eyebrow grow">📷 Galerija · ${xs.length}</div><span class="lnk2 small">Otvori</span></div><div class="galthumbs">${xs.slice(0,3).map(g=>`<span>${GALURL[g.path]?(g.type==="video"?`<video src="${GALURL[g.path]}#t=0.1" preload="metadata" muted playsinline style="width:100%;height:100%;object-fit:cover"></video>`:`<img src="${GALURL[g.path]}" alt="">`):""}</span>`).join("")}</div></button>`}
 function galOpen(id){const g=S.gal.find(x=>x.id===id),u=GALURL[g.path]||"";const canDel=S.role==="admin"||g.from===S.me;
   sheet(`<div class="galview">${g.type==="video"?`<video src="${u}" controls playsinline autoplay></video>`:`<img src="${u}" alt="">`}</div>
@@ -1806,6 +1810,37 @@ function obvWho(id){const n=S.notices.find(x=>x.id===id),r=obvRecip(n);
 
 boot();
 if("serviceWorker" in navigator&&(location.protocol==="https:"||location.hostname==="localhost"))navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+<script>
+/* ---------- galerija: linkovi albuma (Google Drive, Google Photos, iCloud…) ---------- */
+const glVisible=()=>(S.glink||[]).filter(g=>isStaff()||g.tgt==="all"||myKids().some(k=>k.grupa===g.tgt.slice(2)||(k.dod||[]).includes(g.tgt.slice(2))));
+const glHost=u=>{try{const h=new URL(u).hostname.replace(/^www\./,"");return /photos\.(app\.goo\.gl|google)/.test(h)?"Google Photos":/drive\.google|docs\.google/.test(h)?"Google Drive":/icloud/.test(h)?"iCloud":/dropbox/.test(h)?"Dropbox":/facebook|fb\./.test(h)?"Facebook":/instagram/.test(h)?"Instagram":/youtu/.test(h)?"YouTube":h}catch(e){return"link"}};
+function galLinks(){const ls=glVisible();if(!ls.length)return"";
+  return `<div class="eyebrow">Albumi</div>${ls.map(g=>`<div class="card"><div class="row"><span class="av ic" style="font-size:20px">📁</span><div class="grow" style="min-width:0"><b>${esc(g.naziv)}</b><div class="small muted">${glHost(g.url)} · ${fd(iso(new Date(g.ts||Date.now())))}${g.tgt!=="all"&&grp(g.tgt.slice(2))?" · grupa "+esc(grp(g.tgt.slice(2)).name):""}</div></div></div>
+    ${g.opis?`<div class="small" style="margin-top:6px;white-space:pre-line">${esc(g.opis)}</div>`:""}
+    <div class="acts"><a class="btn sm" style="text-decoration:none" href="${esc(g.url)}" target="_blank" rel="noopener">Otvori album ↗</a>${S.role==="admin"||g.from===S.me?`<button class="btn ghost sm danger" onclick="askGlDel('${g.id}')">Obriši</button>`:""}</div></div>`).join("")}`}
+function galLinkForm(){if(!isStaff())return;const opts=(S.role==="admin"?activeGroups():myGroups()).map(g=>[g.id,"Grupa "+g.name]);
+  sheet(`<h2>Dodaj link albuma</h2>
+  <p class="small muted" style="margin:0">Slike i videe stavite u album na Google Drive, Google Photos ili iCloud, kopirajte link za dijeljenje i zalijepite ga ovdje. Roditelji otvaraju album jednim dodirom.</p>
+  <label class="f">Naziv albuma<input id="glN" list="glNL" placeholder="npr. Ritam Cup 2026"><datalist id="glNL">${S.events.slice(-6).map(e=>`<option value="${esc(e.naziv)}">`).join("")}</datalist></label>
+  <label class="f">Link albuma<input id="glU" type="url" inputmode="url" placeholder="https://photos.app.goo.gl/…" autocomplete="off"></label>
+  <label class="f">Opis (nije obavezno)<input id="glO" placeholder="npr. Slike sa dodjele medalja"></label>
+  <label class="f">Ko vidi<select id="glT">${[["all","Svi roditelji i članice"],...opts].map(([v,l])=>`<option value="${v}">${esc(l)}</option>`).join("")}</select></label>
+  <label class="checkrow"><input type="checkbox" id="glS" checked> Pošalji obavijest roditeljima</label>
+  <p id="fErr" class="err" hidden></p>
+  <button class="btn block" id="glB" onclick="saveGalLink()">Dodaj u galeriju</button>`)}
+async function saveGalLink(){const n=$("#glN").value.trim();let u=$("#glU").value.trim();const o=$("#glO").value.trim(),t=$("#glT").value;
+  if(!n)return ferr("Upišite naziv albuma.");if(u&&!/^https?:\/\//i.test(u))u="https://"+u;
+  try{new URL(u)}catch(e){return ferr("Zalijepite ispravan link albuma (počinje sa https://).")}
+  $("#glB").disabled=true;const cilj=t==="all"?"all":"g:"+t,id=uid();
+  const r=await sb.from("galerija_linkovi").insert({id,naziv:n,url:u,opis:o||null,cilj,autor_id:S.me});
+  if(r.error){$("#glB").disabled=false;return ferr("Nije sačuvano: "+r.error.message)}
+  S.glink=S.glink||[];S.glink.unshift({id,naziv:n,url:u,opis:o,tgt:cilj,from:S.me,ts:new Date().toISOString()});
+  if($("#glS").checked){S.notices.unshift({id:uid(),kind:"Obavijest",title:"📷 Novi album u galeriji: "+n,body:`${o?o+"\n":""}Pogledajte u aplikaciji: Početna → Galerija.`,d:iso(today()),from:S.me,tgt:t});save()}
+  closeSheet();go("gal");toast("Album dodan u galeriju")}
+function askGlDel(id){ask("Obrisati ovaj album iz galerije? (Slike u samom albumu ostaju, briše se samo link.)","Obriši",async()=>{
+  const r=await sb.from("galerija_linkovi").delete().eq("id",id);if(r.error)return toast("Nije obrisano: "+r.error.message);
+  S.glink=S.glink.filter(x=>x.id!==id);render();toast("Album obrisan")})}
 </script>
 </body>
 </html>
